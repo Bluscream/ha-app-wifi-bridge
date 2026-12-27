@@ -1,0 +1,13 @@
+[tool.ruff]
+line-length = 140
+target-version = "py313"
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "RUF", "ASYNC", "S", "PTH", "D", "ANN"]
+ignore = ["D203", "D213", "D107", "S603", "S607"] # docstring style; every program and argument is fixed by this app
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "D103", "E501"]
+[tool.mypy]
+strict = true
+mypy_path = "wifi_bridge"
+[tool.pytest.ini_options]
+pythonpath = ["wifi_bridge"]

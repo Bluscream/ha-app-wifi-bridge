@@ -1,0 +1,30 @@
+name: WiFi Bridge
+version: "1.1.0"
+slug: wifi_bridge
+description: Lets chosen devices on your LAN reach the Wi-Fi network Home Assistant is joined to. Devices there can only answer.
+url: https://github.com/Bluscream/ha-app-wifi-bridge
+arch: [aarch64, amd64]
+init: false
+startup: services
+boot: auto
+# The forwarding rules have to be in the host's network.
+host_network: true
+privileged: [NET_ADMIN]
+# Only to read device names.
+homeassistant_api: true
+ingress: true
+ingress_port: 0
+panel_icon: mdi:bridge
+panel_title: WiFi Bridge
+options:
+  allowed_sources: []
+  discovery: [esphome]
+  api_port: 8179
+schema:
+  allowed_sources: ["match(^[0-9]{1,3}([.][0-9]{1,3}){3}(/[0-9]{1,2})?$)"]
+  discovery: ["match(^[A-Za-z0-9_-]{3,40}$)"]
+  lan_interface: match(^[A-Za-z0-9._-]{1,15}$)?
+  wifi_interface: match(^[A-Za-z0-9._-]{1,15}$)?
+  wifi_subnet: match(^[0-9.]+/[0-9]{1,2}$)?
+  api_port: port
+  api_token: password?

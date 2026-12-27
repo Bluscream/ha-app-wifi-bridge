@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WiFi Bridge</title>
+<style>
+:root { color-scheme: light dark; --bg: light-dark(#fafafa, #111); --card: light-dark(#fff, #1c1c1c); --text: light-dark(#212121, #e1e1e1); --dim: light-dark(#666, #9b9b9b); --line: light-dark(#e0e0e0, #333); --on: #03a9f4; --bad: light-dark(#c62828, #ef7070); --good: light-dark(#2e7d32, #6fbf73); }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); font: 14px/1.45 Roboto, system-ui, sans-serif; }
+main { max-width: 960px; margin: auto; display: grid; gap: 12px; }
+header, li { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; display: flex; align-items: center; gap: 12px; }
+header > div, li > div { flex: 1; min-width: 0; }
+h1 { font-size: 18px; font-weight: 500; margin: 0; }
+ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.dim { color: var(--dim); overflow-wrap: anywhere; }
+.name { font-weight: 500; }
+.open { color: var(--good); }
+.blocked .name { text-decoration: line-through; color: var(--bad); }
+input[type=search] { width: 100%; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); font: inherit; }
+label { display: flex; align-items: center; gap: 8px; cursor: pointer; white-space: nowrap; }
+input[type=checkbox] { appearance: none; width: 40px; height: 22px; border-radius: 11px; background: var(--dim); position: relative; margin: 0; cursor: pointer; transition: background .15s; }
+input[type=checkbox]::after { content: ""; position: absolute; inset: 3px auto 3px 3px; width: 16px; border-radius: 50%; background: #fff; transition: translate .15s; }
+input[type=checkbox]:checked { background: var(--on); }
+input[type=checkbox]:checked::after { translate: 18px; }
+input:focus-visible { outline: 2px solid var(--on); outline-offset: 2px; }
+#error { color: var(--bad); }
+</style>
+<main>
+  <header><div><h1>WiFi Bridge</h1><div class="dim" id="summary">Connecting...</div><div class="dim" id="allowed"></div></div>
+    <label>Bridge <input type="checkbox" id="enabled" disabled></label></header>
+  <div id="error" role="alert" hidden></div>
+  <input type="search" id="filter" placeholder="Search name, address or port" aria-label="Search">
+  <ul id="devices"></ul>
+  <div class="dim">A switch decides whether the allowed devices on your LAN can reach that device through this bridge. Home Assistant itself always keeps its connection.</div>
+</main>
+<script>
+'use strict';
+const id = (name) => document.getElementById(name);
+let state = null;
+
+const put = async (path, body) => {
+  id('error').hidden = true;
+  try {
+    const answer = await fetch(path, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!answer.ok) throw new Error(`The change was not saved (${answer.status}).`);
+    state = await answer.json();
+  } catch (error) {
+    id('error').textContent = error.message;
+    id('error').hidden = false;
+  }
+  show();
+};
+const el = (tag, className, text) => Object.assign(document.createElement(tag), { className, textContent: text });
+const ago = (seconds) => {
+  if (!seconds) return 'not used yet';
+  const minutes = Math.floor((Date.now() / 1000 - seconds) / 60);
+  if (minutes < 1) return 'just now';
+  return minutes < 60 ? `${minutes} min ago` : `${Math.floor(minutes / 60)} h ago`;
+};
+const card = (device) => {
+  const item = el('li', device.blocked ? 'blocked' : '', '');
+  const text = document.createElement('div');
+  const open = [...new Set(device.open.map((flow) => flow.service))].join(', ');
+  text.append(el('div', 'name', device.name || 'Unknown device'), el('div', 'dim', `${device.ip} · ${device.mac}`));
+  if (open) text.append(el('div', 'open', `Connected now: ${open}`));
+  text.append(el('div', 'dim', device.total ? `Last connection ${ago(device.last_seen)} · ${device.total} in total · ${device.recent.join(', ')}` : 'No connection through the bridge yet'));
+  const toggle = Object.assign(document.createElement('input'), { type: 'checkbox', checked: !device.blocked });
+  toggle.setAttribute('aria-label', `Allow ${device.name || device.ip}`);
+  toggle.dataset.mac = device.mac;
+  toggle.onchange = () => put(`api/devices/${device.mac}`, { blocked: !toggle.checked });
+  item.append(text, toggle);
+  return item;
+};
+const show = () => {
+  if (!state) return;
+  const focused = document.activeElement?.dataset?.mac;
+  const words = id('filter').value.toLowerCase();
+  const shown = state.devices.filter((d) => `${d.name} ${d.ip} ${d.mac} ${d.recent.join(' ')}`.toLowerCase().includes(words));
+  id('enabled').disabled = false;
+  id('enabled').checked = state.enabled;
+  const active = state.devices.filter((d) => d.open.length).length;
+  const blocked = state.devices.filter((d) => d.blocked).length;
+  id('summary').textContent = state.enabled ? `${state.devices.length} devices · ${active} connected now · ${blocked} blocked` : 'Off: nothing gets through';
+  id('allowed').textContent = state.allowed.length ? `${state.allowed.join(', ')} → ${state.network}` : 'Nobody may use the bridge yet. Add a device under "allowed_sources" in the app settings.';
+  id('devices').replaceChildren(...shown.map(card));
+  if (focused) document.querySelector(`[data-mac="${focused}"]`)?.focus();
+};
+const connect = () => {
+  const url = new URL('api/live', location.href);
+  url.protocol = url.protocol.replace('http', 'ws');
+  const socket = new WebSocket(url);
+  socket.onmessage = (message) => { state = JSON.parse(message.data); show(); };
+  socket.onclose = () => { id('summary').textContent = 'Connection lost. Trying again...'; setTimeout(connect, 3000); };
+};
+id('enabled').onchange = (event) => put('api/bridge', { enabled: event.target.checked });
+id('filter').oninput = show;
+connect();
+</script>
+</html>
