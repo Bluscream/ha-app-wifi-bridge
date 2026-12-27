@@ -36,6 +36,29 @@ input:focus-visible { outline: 2px solid var(--on); outline-offset: 2px; }
 <script>
 'use strict';
 const id = (name) => document.getElementById(name);
+
+// Follow Home Assistant's light or dark mode, which can differ from the device's.
+// Opened outside Home Assistant, the page keeps following the device.
+const followTheme = () => {
+  try {
+    const root = parent.document.documentElement;
+    const themes = () => parent.document.querySelector('home-assistant')?.hass?.themes;
+    if (!themes()) return;
+    const apply = () => {
+      // Themes without a dark variant always count as light, so look at the background too.
+      // Other colour formats than rgb() use other scales and are left to Home Assistant's own answer.
+      const background = parent.getComputedStyle(root).backgroundColor;
+      const [red, green, blue, alpha = 1] = background.startsWith('rgb') ? background.match(/[\d.]+/g).map(Number) : [255, 255, 255];
+      const darkBackground = alpha > 0.5 && red * 0.299 + green * 0.587 + blue * 0.114 < 128;
+      document.documentElement.style.colorScheme = themes()?.darkMode || darkBackground ? 'dark' : 'light';
+    };
+    apply();
+    const observer = new MutationObserver(apply);
+    observer.observe(root, { attributes: true, attributeFilter: ['style'] });
+    addEventListener('pagehide', () => observer.disconnect());
+  } catch { /* Not embedded in Home Assistant. */ }
+};
+followTheme();
 let state = null;
 
 const put = async (path, body) => {
