@@ -1,5 +1,5 @@
 name: WiFi Bridge
-version: "1.2.0"
+version: "1.2.1"
 slug: wifi_bridge
 description: Lets chosen devices on your LAN reach the Wi-Fi network Home Assistant is joined to. Devices there can only answer.
 url: https://github.com/Bluscream/ha-app-wifi-bridge

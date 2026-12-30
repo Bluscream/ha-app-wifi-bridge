@@ -21,8 +21,8 @@ GROUP, PORT = "224.0.0.251", 5353
 REOPEN_SECONDS = 60
 
 
-def _open(interface: str) -> socket.socket:
-    """Join the mDNS group on one interface."""
+def _open(interface: str, *, heard_here: bool) -> socket.socket:
+    """Join the mDNS group on one interface. If heard_here, programs on this machine also receive what is sent."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
     try:
         member = struct.pack("@4s4si", socket.inet_aton(GROUP), b"\0" * 4, socket.if_nametoindex(interface))
@@ -32,7 +32,7 @@ def _open(interface: str) -> socket.socket:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, interface.encode() + b"\0")
         s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, member)
         s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, member)
-        s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_LOOP, 0)
+        s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_LOOP, int(heard_here))
         s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
         s.bind((GROUP, PORT))
     except OSError:
@@ -52,9 +52,11 @@ async def relay(lan: str, wifi: str, allowed: Filter, is_on: Callable[[], bool])
                 target.sendto(packet, (GROUP, PORT))
 
     while True:
-        inner = _open(lan)
+        # Home Assistant runs on this machine and usually listens on the LAN only. The relay hears its own answers there
+        # too, but passes only queries on from the LAN, so nothing goes round in circles.
+        inner = _open(lan, heard_here=True)
         try:
-            outer = _open(wifi)
+            outer = _open(wifi, heard_here=False)
             try:
                 loop.add_reader(inner, forward, inner, outer, allowed.query)
                 loop.add_reader(outer, forward, outer, inner, allowed.answer)
